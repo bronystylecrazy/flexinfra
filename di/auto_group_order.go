@@ -11,6 +11,10 @@ type autoGroupOrder struct {
 	Index int
 }
 
+// applyAutoGroupOrderMetadata numbers providers in declaration order. With
+// applyAll set (the Priority path) every provider gets its number as
+// autoGroupOrder Metadata. Otherwise only auto-group members get it, through
+// autoGroupOrderOption, and the selected branch of a Switch is numbered too.
 func applyAutoGroupOrderMetadata(nodes []Node, counter *int, applyAll bool) []Node {
 	out := make([]Node, 0, len(nodes))
 	for _, n := range nodes {
@@ -32,16 +36,21 @@ func applyAutoGroupOrderMetadata(nodes []Node, counter *int, applyAll bool) []No
 			}
 			v.cases = cases
 			v.defaultCase = switchDefaultNode{nodes: applyAutoGroupOrderMetadata(v.defaultCase.nodes, counter, applyAll)}
+			if !applyAll {
+				// Build has already reduced the Switch to its selected branch.
+				// The Priority path never numbered it and still does not.
+				v.selected = applyAutoGroupOrderMetadata(v.selected, counter, applyAll)
+			}
 			out = append(out, v)
 		case provideNode:
-			if applyAll && !hasAutoGroupOrder(v.opts) {
-				v.opts = append(append([]any{}, v.opts...), Metadata(autoGroupOrder{Index: *counter}))
+			if opt := orderOption(v.opts, v.constructor, nil, *counter, applyAll); opt != nil {
+				v.opts = append(append([]any{}, v.opts...), opt)
 			}
 			*counter++
 			out = append(out, v)
 		case supplyNode:
-			if applyAll && !hasAutoGroupOrder(v.opts) {
-				v.opts = append(append([]any{}, v.opts...), Metadata(autoGroupOrder{Index: *counter}))
+			if opt := orderOption(v.opts, nil, v.value, *counter, applyAll); opt != nil {
+				v.opts = append(append([]any{}, v.opts...), opt)
 			}
 			*counter++
 			out = append(out, v)
@@ -50,6 +59,78 @@ func applyAutoGroupOrderMetadata(nodes []Node, counter *int, applyAll bool) []No
 		}
 	}
 	return out
+}
+
+// orderOption returns the option that gives a provider its order index, or
+// nil if it gets none.
+func orderOption(opts []any, constructor, value any, index int, applyAll bool) Option {
+	switch {
+	case hasAutoGroupOrder(opts):
+		return nil
+	case applyAll:
+		return Metadata(autoGroupOrder{Index: index})
+	case joinsAutoGroup(opts, constructor, value):
+		return autoGroupOrderOption{order: autoGroupOrder{Index: index}}
+	}
+	return nil
+}
+
+// autoGroupOrderOption gives an auto-group member its order index without
+// Metadata: the member's wrapper adds the index to the instance's registry
+// entry once built. Unlike Metadata it emits no di:metadata entry, which
+// would make every member a provider of that group, and it keeps metadata
+// the constructor registered itself.
+type autoGroupOrderOption struct {
+	order autoGroupOrder
+}
+
+func (o autoGroupOrderOption) applyBind(cfg *bindConfig) { cfg.order = &o.order }
+func (o autoGroupOrderOption) applyParam(*paramConfig)   {}
+
+// addAutoGroupOrder adds order to value's registry entry, keeping every other
+// item and replacing only an earlier order. A nil order does nothing.
+func addAutoGroupOrder(value any, order *autoGroupOrder) {
+	if order == nil {
+		return
+	}
+	key, ok := metadataKeyFromValue(value)
+	if !ok {
+		return
+	}
+	var merged []any
+	if raw, ok := metadataRegistry.Load(key); ok {
+		existing, _ := raw.([]any)
+		for _, item := range existing {
+			if _, isOrder := item.(autoGroupOrder); !isOrder {
+				merged = append(merged, item)
+			}
+		}
+	}
+	metadataRegistry.Store(key, append(merged, *order))
+}
+
+// joinsAutoGroup reports whether a provider exports into the value group of
+// an auto-group in its scope. Option errors are left for the build to report.
+func joinsAutoGroup(opts []any, constructor, value any) bool {
+	cfg, _, _, err := parseBindOptions(opts)
+	if err != nil || len(cfg.autoGroups) == 0 {
+		return false
+	}
+	spec, _, err := buildProvideSpec(cfg, constructor, value)
+	if err != nil {
+		return false
+	}
+	for _, exp := range spec.exports {
+		if !exp.grouped {
+			continue
+		}
+		for _, rule := range cfg.autoGroups {
+			if exp.typ == rule.iface && exp.group == rule.group {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func hasAutoGroupOrder(opts []any) bool {

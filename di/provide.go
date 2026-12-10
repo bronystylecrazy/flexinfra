@@ -119,6 +119,7 @@ type provideSpec struct {
 	includeSelf  bool
 	privateSet   bool
 	privateValue bool
+	order        *autoGroupOrder
 }
 
 func buildProvideSpec(cfg bindConfig, constructor any, value any) (provideSpec, []tagSet, error) {
@@ -126,6 +127,7 @@ func buildProvideSpec(cfg bindConfig, constructor any, value any) (provideSpec, 
 		includeSelf:  cfg.includeSelf,
 		privateSet:   cfg.privateSet,
 		privateValue: cfg.privateValue,
+		order:        cfg.order,
 	}
 	var tagSets []tagSet
 
@@ -352,14 +354,14 @@ func (n provideNode) Build() (fx.Option, error) {
 	}
 	finalConstructor := constructor
 	if len(cfg.metadata) > 0 {
-		wrapped, err := buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, cfg.metadata)
+		wrapped, err := buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, cfg.metadata, spec.order)
 		if err != nil {
 			return nil, err
 		}
 		finalConstructor = wrapped
 	} else if len(spec.exports) > 0 || spec.includeSelf {
 		// Wrap constructor to emit multiple exports (As/Group/Name).
-		wrapped, err := buildGroupedConstructor(constructor, spec.exports, spec.includeSelf)
+		wrapped, err := buildGroupedConstructor(constructor, spec.exports, spec.includeSelf, spec.order)
 		if err != nil {
 			return nil, err
 		}
@@ -407,13 +409,13 @@ func (n provideNode) buildConstructor() (any, bool, []fx.Option, error) {
 	}
 	finalConstructor := constructor
 	if len(cfg.metadata) > 0 {
-		wrapped, err := buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, cfg.metadata)
+		wrapped, err := buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, cfg.metadata, spec.order)
 		if err != nil {
 			return nil, false, nil, err
 		}
 		finalConstructor = wrapped
 	} else if len(spec.exports) > 0 || spec.includeSelf {
-		wrapped, err := buildGroupedConstructor(constructor, spec.exports, spec.includeSelf)
+		wrapped, err := buildGroupedConstructor(constructor, spec.exports, spec.includeSelf, spec.order)
 		if err != nil {
 			return nil, false, nil, err
 		}
@@ -563,13 +565,13 @@ func (n supplyNode) buildSupply() (any, any, bool, bool, []fx.Option, error) {
 	if constructor != nil {
 		finalConstructor := constructor
 		if len(cfg.metadata) > 0 {
-			wrapped, err := buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, cfg.metadata)
+			wrapped, err := buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, cfg.metadata, spec.order)
 			if err != nil {
 				return nil, nil, false, false, nil, err
 			}
 			finalConstructor = wrapped
 		} else if len(spec.exports) > 0 || spec.includeSelf {
-			wrapped, err := buildGroupedConstructor(constructor, spec.exports, spec.includeSelf)
+			wrapped, err := buildGroupedConstructor(constructor, spec.exports, spec.includeSelf, spec.order)
 			if err != nil {
 				return nil, nil, false, false, nil, err
 			}
@@ -578,14 +580,14 @@ func (n supplyNode) buildSupply() (any, any, bool, bool, []fx.Option, error) {
 		return finalConstructor, nil, false, private, extra, nil
 	}
 	if len(cfg.metadata) > 0 {
-		wrapped, err := buildMetadataSupply(value, spec.exports, spec.includeSelf, cfg.metadata)
+		wrapped, err := buildMetadataSupply(value, spec.exports, spec.includeSelf, cfg.metadata, spec.order)
 		if err != nil {
 			return nil, nil, false, false, nil, err
 		}
 		return wrapped, nil, false, private, extra, nil
 	}
 	if len(spec.exports) > 0 || spec.includeSelf {
-		wrapped, err := buildGroupedSupply(value, spec.exports, spec.includeSelf)
+		wrapped, err := buildGroupedSupply(value, spec.exports, spec.includeSelf, spec.order)
 		if err != nil {
 			return nil, nil, false, false, nil, err
 		}

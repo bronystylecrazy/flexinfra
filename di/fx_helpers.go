@@ -32,9 +32,9 @@ func buildProvideConstructorOption(spec provideSpec, constructor any, metadata [
 	var wrapped any
 	var err error
 	if len(metadata) > 0 {
-		wrapped, err = buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, metadata)
+		wrapped, err = buildMetadataConstructor(constructor, spec.exports, spec.includeSelf, metadata, spec.order)
 	} else {
-		wrapped, err = buildGroupedConstructor(constructor, spec.exports, spec.includeSelf)
+		wrapped, err = buildGroupedConstructor(constructor, spec.exports, spec.includeSelf, spec.order)
 	}
 	if err != nil {
 		return nil, err
@@ -55,9 +55,9 @@ func buildProvideSupplyOption(spec provideSpec, value any, metadata []any) (fx.O
 	var wrapped any
 	var err error
 	if len(metadata) > 0 {
-		wrapped, err = buildMetadataSupply(value, spec.exports, spec.includeSelf, metadata)
+		wrapped, err = buildMetadataSupply(value, spec.exports, spec.includeSelf, metadata, spec.order)
 	} else {
-		wrapped, err = buildGroupedSupply(value, spec.exports, spec.includeSelf)
+		wrapped, err = buildGroupedSupply(value, spec.exports, spec.includeSelf, spec.order)
 	}
 	if err != nil {
 		return nil, err
@@ -68,7 +68,7 @@ func buildProvideSupplyOption(spec provideSpec, value any, metadata []any) (fx.O
 	return fx.Provide(wrapped), nil
 }
 
-func buildGroupedConstructor(constructor any, exports []exportSpec, includeSelf bool) (any, error) {
+func buildGroupedConstructor(constructor any, exports []exportSpec, includeSelf bool, order *autoGroupOrder) (any, error) {
 	if constructor == nil {
 		return nil, fmt.Errorf(errConstructorNil)
 	}
@@ -147,6 +147,7 @@ func buildGroupedConstructor(constructor any, exports []exportSpec, includeSelf 
 		}
 		out := reflect.New(outType).Elem()
 		val := results[0]
+		addAutoGroupOrder(val.Interface(), order)
 		fieldIdx := 1
 		if includeSelf {
 			out.Field(fieldIdx).Set(val)
@@ -164,7 +165,7 @@ func buildGroupedConstructor(constructor any, exports []exportSpec, includeSelf 
 	return wrapper.Interface(), nil
 }
 
-func buildGroupedSupply(value any, exports []exportSpec, includeSelf bool) (any, error) {
+func buildGroupedSupply(value any, exports []exportSpec, includeSelf bool, order *autoGroupOrder) (any, error) {
 	if value == nil {
 		return nil, fmt.Errorf(errSupplyValueNil)
 	}
@@ -205,6 +206,7 @@ func buildGroupedSupply(value any, exports []exportSpec, includeSelf bool) (any,
 	fnType := reflect.FuncOf([]reflect.Type{}, []reflect.Type{outType}, false)
 	fn := reflect.MakeFunc(fnType, func([]reflect.Value) []reflect.Value {
 		out := reflect.New(outType).Elem()
+		addAutoGroupOrder(value, order)
 		fieldIdx := 1
 		if includeSelf {
 			out.Field(fieldIdx).Set(val)
@@ -246,7 +248,7 @@ func buildOutputSpecs(valueType reflect.Type, exports []exportSpec, includeSelf 
 	return out
 }
 
-func buildMetadataConstructor(constructor any, exports []exportSpec, includeSelf bool, metadata []any) (any, error) {
+func buildMetadataConstructor(constructor any, exports []exportSpec, includeSelf bool, metadata []any, order *autoGroupOrder) (any, error) {
 	if constructor == nil {
 		return nil, fmt.Errorf(errConstructorNil)
 	}
@@ -327,6 +329,7 @@ func buildMetadataConstructor(constructor any, exports []exportSpec, includeSelf
 		out := reflect.New(outType).Elem()
 		val := results[0]
 		registerMetadata(val.Interface(), metadata)
+		addAutoGroupOrder(val.Interface(), order)
 		fieldIdx := 1
 		for i := range outputs {
 			out.Field(fieldIdx + i).Set(val)
@@ -347,7 +350,7 @@ func buildMetadataConstructor(constructor any, exports []exportSpec, includeSelf
 	return wrapper.Interface(), nil
 }
 
-func buildMetadataSupply(value any, exports []exportSpec, includeSelf bool, metadata []any) (any, error) {
+func buildMetadataSupply(value any, exports []exportSpec, includeSelf bool, metadata []any, order *autoGroupOrder) (any, error) {
 	if value == nil {
 		return nil, fmt.Errorf(errSupplyValueNil)
 	}
@@ -394,6 +397,7 @@ func buildMetadataSupply(value any, exports []exportSpec, includeSelf bool, meta
 	fn := reflect.MakeFunc(fnType, func([]reflect.Value) []reflect.Value {
 		out := reflect.New(outType).Elem()
 		registerMetadata(value, metadata)
+		addAutoGroupOrder(value, order)
 		fieldIdx := 1
 		for i := range outputs {
 			out.Field(fieldIdx + i).Set(val)

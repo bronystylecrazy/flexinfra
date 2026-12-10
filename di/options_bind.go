@@ -22,6 +22,7 @@ type bindConfig struct {
 	privateSet        bool
 	privateValue      bool
 	metadata          []any
+	order             *autoGroupOrder
 	pendingNames      []string
 	pendingGroups     []string
 	autoGroups        []autoGroupRule

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/bronystylecrazy/ultrastructure/di"
@@ -62,6 +63,105 @@ func TestSetupHandlersPriorityOrder(t *testing.T) {
 	if !last["h2"] || !last["h4"] {
 		t.Fatalf("expected later handlers at the end, got %v", order)
 	}
+}
+
+// Metadata is keyed by address and never removed, and a member's order index is
+// added to whatever entry its address has. So the many builds below use types
+// of their own, one set per kind of metadata: a handler could otherwise land
+// on a dead one's address and pick up its stale priority or order index.
+type orderHandler1 struct{ recordHandler }
+type orderHandler2 struct{ recordHandler }
+type orderHandler3 struct{ recordHandler }
+type orderHandler4 struct{ recordHandler }
+
+func (h *orderHandler1) Handle(r Router) { h.append() }
+func (h *orderHandler2) Handle(r Router) { h.append() }
+func (h *orderHandler3) Handle(r Router) { h.append() }
+func (h *orderHandler4) Handle(r Router) { h.append() }
+
+// prioHandler types are the only ones given a web priority.
+type prioHandler1 struct{ recordHandler }
+type prioHandler2 struct{ recordHandler }
+type prioHandler3 struct{ recordHandler }
+type prioHandler4 struct{ recordHandler }
+
+func (h *prioHandler1) Handle(r Router) { h.append() }
+func (h *prioHandler2) Handle(r Router) { h.append() }
+func (h *prioHandler3) Handle(r Router) { h.append() }
+func (h *prioHandler4) Handle(r Router) { h.append() }
+
+// buildHandlerOrder builds an app around the handler nodes and returns the
+// order in which SetupHandlers ran them.
+func buildHandlerOrder(t *testing.T, handlers func(order *[]string) []any) []string {
+	t.Helper()
+	var order []string
+	nodes := []any{
+		di.AutoGroup[Handler](HandlersGroupName),
+		di.Supply(&FiberServer{App: fiber.New()}),
+		di.Provide(NewRegistryContainer),
+		di.Provide(NewModuleRouter),
+	}
+	nodes = append(nodes, handlers(&order)...)
+	nodes = append(nodes, di.Invoke(SetupHandlers))
+	ditest.New(t, nodes...).RequireStart().RequireStop()
+	return order
+}
+
+// assertSameOrderEveryBuild builds the app repeatedly because dig shuffles
+// value groups with a fresh seed per container: one build can pass by luck.
+func assertSameOrderEveryBuild(t *testing.T, want []string, build func() []string) {
+	t.Helper()
+	seen := map[string]int{}
+	for i := 0; i < 20; i++ {
+		seen[strings.Join(build(), ",")]++
+	}
+	if len(seen) != 1 || seen[strings.Join(want, ",")] != 20 {
+		t.Fatalf("handler order over 20 builds = %v, want %v every time", seen, want)
+	}
+}
+
+func TestSetupHandlersKeepsDeclarationOrderWithoutPriority(t *testing.T) {
+	assertSameOrderEveryBuild(t, []string{"h1", "h2", "h3", "h4"}, func() []string {
+		return buildHandlerOrder(t, func(order *[]string) []any {
+			return []any{
+				di.Supply(&orderHandler1{recordHandler{id: "h1", order: order}}),
+				di.Provide(func() *orderHandler2 {
+					return &orderHandler2{recordHandler{id: "h2", order: order}}
+				}),
+				di.Supply(&orderHandler3{recordHandler{id: "h3", order: order}}),
+				di.Supply(&orderHandler4{recordHandler{id: "h4", order: order}}),
+			}
+		})
+	})
+}
+
+func TestSetupHandlersWebPriorityThenDeclarationOrder(t *testing.T) {
+	assertSameOrderEveryBuild(t, []string{"h3", "h2", "h4", "h1"}, func() []string {
+		return buildHandlerOrder(t, func(order *[]string) []any {
+			return []any{
+				di.Supply(&prioHandler1{recordHandler{id: "h1", order: order}}, Priority(Latest)),
+				di.Provide(func() *prioHandler2 {
+					return &prioHandler2{recordHandler{id: "h2", order: order}}
+				}),
+				di.Supply(&prioHandler3{recordHandler{id: "h3", order: order}}, Priority(Earliest)),
+				di.Supply(&prioHandler4{recordHandler{id: "h4", order: order}}),
+			}
+		})
+	})
+}
+
+// A handler in a Switch branch keeps its declared place, here the last.
+func TestSetupHandlersOrdersSelectedSwitchBranch(t *testing.T) {
+	assertSameOrderEveryBuild(t, []string{"h1", "h2", "h3", "h4"}, func() []string {
+		return buildHandlerOrder(t, func(order *[]string) []any {
+			return []any{
+				di.Supply(&orderHandler1{recordHandler{id: "h1", order: order}}),
+				di.Supply(&orderHandler2{recordHandler{id: "h2", order: order}}),
+				di.Supply(&orderHandler3{recordHandler{id: "h3", order: order}}),
+				di.Switch(di.Case(true, di.Supply(&orderHandler4{recordHandler{id: "h4", order: order}}))),
+			}
+		})
+	})
 }
 
 func TestBetweenPriority(t *testing.T) {

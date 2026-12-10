@@ -55,12 +55,12 @@ func (a *appNode) Build() fx.Option {
 		return fx.Error(err)
 	}
 	priorityGroups, hasPriority := collectPriorityGroups(nodes)
-	if hasPriority {
-		orderCounter := 0
-		nodes = applyAutoGroupOrderMetadata(nodes, &orderCounter, true)
-		if len(priorityGroups) > 0 {
-			nodes = appendAutoGroupOrderDecorators(nodes, priorityGroups)
-		}
+	// Index auto-group members even without a priority: dig shuffles value
+	// groups on every build, so the index is the only stable order they have.
+	orderCounter := 0
+	nodes = applyAutoGroupOrderMetadata(nodes, &orderCounter, hasPriority)
+	if hasPriority && len(priorityGroups) > 0 {
+		nodes = appendAutoGroupOrderDecorators(nodes, priorityGroups)
 	}
 	// Detect diagnostics nodes to enable panic recovery.
 	hasDiagnostics := false

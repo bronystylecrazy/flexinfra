@@ -42,6 +42,10 @@ func ResolvePriority(handler Handler) int64 {
 }
 
 // Prioritize returns a stably sorted copy of handlers by web priority and DI order index.
+// The order index is declaration order. A handler without one counts as index 0,
+// ahead of the indexed handlers of its priority: one that is not a pointer, map,
+// func, chan or slice (the index is keyed by address), or one that joins the
+// group other than through the Handler auto-group, such as with raw fx options.
 func Prioritize(handlers []Handler) []Handler {
 	ordered := append([]Handler(nil), handlers...)
 	sort.SliceStable(ordered, func(i, j int) bool {
